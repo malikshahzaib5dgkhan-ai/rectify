@@ -293,6 +293,9 @@ class FirebaseService {
   /// Convert Firestore document to Property model
   Property _propertyFromFirestore(DocumentSnapshot<Map<String, dynamic>> doc) {
     final data = doc.data()!;
+    final imageUrlsList = data['imageUrls'];
+    final amenitiesList = data['amenities'];
+    
     return Property(
       id: doc.id,
       title: data['title'] ?? '',
@@ -304,8 +307,12 @@ class FirebaseService {
       location: data['location'] ?? '',
       latitude: (data['latitude'] ?? 0).toDouble(),
       longitude: (data['longitude'] ?? 0).toDouble(),
-      imageUrls: List<String>.from(data['imageUrls'] ?? []),
-      amenities: List<String>.from(data['amenities'] ?? []),
+      imageUrls: imageUrlsList != null 
+          ? (imageUrlsList as List<dynamic>).cast<String>().toList()
+          : [],
+      amenities: amenitiesList != null
+          ? (amenitiesList as List<dynamic>).cast<String>().toList()
+          : [],
       propertyType: data['propertyType'] ?? 'apartment',
       landlordId: data['landlordId'] ?? '',
       landlordName: data['landlordName'] ?? '',
