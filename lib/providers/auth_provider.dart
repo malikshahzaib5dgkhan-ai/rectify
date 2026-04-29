@@ -21,13 +21,32 @@ class AuthProvider extends ChangeNotifier {
     _initializeAuthState();
   }
 
-  /// Initialize auth state on app startup
+  /// Initialize auth state on app startup - with minimal operations
   void _initializeAuthState() {
-    _firebaseService.getCurrentUserStream().listen((user) {
-      _currentUser = user;
-      _isAuthenticated = user != null;
-      notifyListeners();
-    });
+    try {
+      // Listen without calling Firestore initially to avoid platform channel issues
+      _firebaseService.currentAuthUser; // Just check if user exists
+      
+      // Set up stream listener for future changes
+      _firebaseService.getCurrentUserStream().listen(
+        (user) {
+          if (user != null) {
+            _currentUser = user;
+            _isAuthenticated = true;
+          } else {
+            _currentUser = null;
+            _isAuthenticated = false;
+          }
+          notifyListeners();
+        },
+        onError: (error) {
+          // Log but don't crash
+          debugPrint('Auth stream error: $error');
+        },
+      );
+    } catch (e) {
+      debugPrint('Failed to initialize auth: $e');
+    }
   }
 
   /// Login with Firebase

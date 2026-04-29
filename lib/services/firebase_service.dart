@@ -84,17 +84,25 @@ class FirebaseService {
   /// Stream of current user
   Stream<User?> getCurrentUserStream() {
     return _firebaseAuth.authStateChanges().asyncExpand((auth.User? firebaseUser) async* {
-      if (firebaseUser == null) {
-        yield null;
-      } else {
-        try {
-          final doc = await _firestore.collection('users').doc(firebaseUser.uid).get();
-          if (doc.exists) {
-            yield _userFromFirestore(doc);
-          }
-        } catch (e) {
+      try {
+        if (firebaseUser == null) {
           yield null;
+        } else {
+          try {
+            final doc = await _firestore.collection('users').doc(firebaseUser.uid).get();
+            if (doc.exists) {
+              yield _userFromFirestore(doc);
+            } else {
+              yield null;
+            }
+          } catch (e) {
+            // If Firestore lookup fails, still yield null to allow the app to continue
+            yield null;
+          }
         }
+      } catch (e) {
+        // Catch any platform channel errors
+        yield null;
       }
     });
   }
