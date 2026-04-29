@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/user.dart';
+import '../services/firebase_service.dart';
 
 class AuthProvider extends ChangeNotifier {
   // State variables
@@ -7,6 +8,7 @@ class AuthProvider extends ChangeNotifier {
   bool _isLoading = false;
   String? _errorMessage;
   bool _isAuthenticated = false;
+  final FirebaseService _firebaseService = FirebaseService();
 
   // Getters
   User? get currentUser => _currentUser;
@@ -15,48 +17,37 @@ class AuthProvider extends ChangeNotifier {
   bool get isAuthenticated => _isAuthenticated;
   String? get userRole => _currentUser?.role;
 
-  // Login method (mock)
+  AuthProvider() {
+    _initializeAuthState();
+  }
+
+  /// Initialize auth state on app startup
+  void _initializeAuthState() {
+    _firebaseService.getCurrentUserStream().listen((user) {
+      _currentUser = user;
+      _isAuthenticated = user != null;
+      notifyListeners();
+    });
+  }
+
+  /// Login with Firebase
   Future<bool> login(String email, String password) async {
     try {
       _isLoading = true;
       _errorMessage = null;
       notifyListeners();
 
-      // Simulate API call delay
-      await Future.delayed(const Duration(seconds: 2));
+      await _firebaseService.loginUser(email, password);
 
-      // Mock validation
-      if (!email.contains('@')) {
-        _errorMessage = 'Invalid email format';
-        _isLoading = false;
-        notifyListeners();
-        return false;
-      }
-
-      if (password.length < 6) {
-        _errorMessage = 'Password must be at least 6 characters';
-        _isLoading = false;
-        notifyListeners();
-        return false;
-      }
-
-      // Mock user data
-      _currentUser = User(
-        id: '1',
-        name: email.split('@')[0],
-        email: email,
-        phone: '+1234567890',
-        role: 'renter',
-        isVerified: true,
-        createdAt: DateTime.now(),
-      );
-
-      _isAuthenticated = true;
+      // Fetch user data from Firestore
+      final user = await _firebaseService.getCurrentUser();
+      _currentUser = user;
+      _isAuthenticated = user != null;
       _isLoading = false;
       notifyListeners();
       return true;
     } catch (e) {
-      _errorMessage = 'Login failed: ${e.toString()}';
+      _errorMessage = _parseErrorMessage(e.toString());
       _isLoading = false;
       _isAuthenticated = false;
       notifyListeners();
@@ -64,7 +55,7 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
-  // Signup method (mock)
+  /// Signup with Firebase
   Future<bool> signup(
     String name,
     String email,
@@ -77,41 +68,35 @@ class AuthProvider extends ChangeNotifier {
       _errorMessage = null;
       notifyListeners();
 
-      // Simulate API call delay
-      await Future.delayed(const Duration(seconds: 2));
-
-      // Mock validation
+      // Validate inputs
       if (!email.contains('@')) {
-        _errorMessage = 'Invalid email format';
-        _isLoading = false;
-        notifyListeners();
-        return false;
+        throw Exception('Invalid email format');
       }
 
       if (password.length < 6) {
-        _errorMessage = 'Password must be at least 6 characters';
-        _isLoading = false;
-        notifyListeners();
-        return false;
+        throw Exception('Password must be at least 6 characters');
       }
 
-      // Mock user creation
-      _currentUser = User(
-        id: DateTime.now().millisecond.toString(),
-        name: name,
-        email: email,
-        phone: phone,
-        role: role,
-        isVerified: false,
-        createdAt: DateTime.now(),
-      );
+      if (name.isEmpty) {
+        throw Exception('Name cannot be empty');
+      }
 
-      _isAuthenticated = true;
+      if (phone.isEmpty) {
+        throw Exception('Phone cannot be empty');
+      }
+
+      // Register user in Firebase
+      await _firebaseService.registerUser(email, password, name, phone, role);
+
+      // Fetch user data
+      final user = await _firebaseService.getCurrentUser();
+      _currentUser = user;
+      _isAuthenticated = user != null;
       _isLoading = false;
       notifyListeners();
       return true;
     } catch (e) {
-      _errorMessage = 'Signup failed: ${e.toString()}';
+      _errorMessage = _parseErrorMessage(e.toString());
       _isLoading = false;
       _isAuthenticated = false;
       notifyListeners();
@@ -119,17 +104,81 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
-  // Logout
-  void logout() {
-    _currentUser = null;
-    _isAuthenticated = false;
+  /// Update user profile
+  Future<bool> updateProfile({
+    String? name,
+    String? phone,
+    String? bio,
+    String? profileImage,
+  }) async {
+    try {
+      if (_currentUser == null) {
+        throw Exception('No user logged in');
+      }
+
+      _isLoading = true;
+      _errorMessage = null;
+      notifyListeners();
+
+      await _firebaseService.updateUserProfile(
+        userId: _currentUser!.id,
+        name: name,
+        phone: phone,
+        bio: bio,
+        profileImage: profileImage,
+      );
+
+      // Refresh user data
+      final user = await _firebaseService.getCurrentUser();
+      _currentUser = user;
+      _isLoading = false;
+      notifyListeners();
+      return true;
+    } catch (e) {
+      _errorMessage = _parseErrorMessage(e.toString());
+      _isLoading = false;
+      notifyListeners();
+      return false;
+    }
+  }
+
+  /// Logout user
+  Future<void> logout() async {
+    try {
+      await _firebaseService.logoutUser();
+      _currentUser = null;
+      _isAuthenticated = false;
+      _errorMessage = null;
+      notifyListeners();
+    } catch (e) {
+      _errorMessage = 'Logout failed: ${e.toString()}';
+      notifyListeners();
+    }
+  }
+
+  /// Clear error message
+  void clearError() {
     _errorMessage = null;
     notifyListeners();
   }
 
-  // Clear error
-  void clearError() {
-    _errorMessage = null;
-    notifyListeners();
+  /// Parse Firebase error messages
+  String _parseErrorMessage(String error) {
+    if (error.contains('user-not-found')) {
+      return 'User not found. Please check your email.';
+    } else if (error.contains('wrong-password')) {
+      return 'Incorrect password. Please try again.';
+    } else if (error.contains('email-already-in-use')) {
+      return 'Email already in use. Please try a different email.';
+    } else if (error.contains('weak-password')) {
+      return 'Password is too weak. Please use a stronger password.';
+    } else if (error.contains('invalid-email')) {
+      return 'Invalid email format.';
+    } else if (error.contains('network-request-failed')) {
+      return 'Network error. Please check your connection.';
+    } else if (error.contains('invalid-api-key')) {
+      return 'Firebase configuration error.';
+    }
+    return error;
   }
 }
